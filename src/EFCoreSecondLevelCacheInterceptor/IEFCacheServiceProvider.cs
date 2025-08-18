@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace EFCoreSecondLevelCacheInterceptor;
 
 /// <summary>
@@ -8,7 +10,7 @@ public interface IEFCacheServiceProvider
     /// <summary>
     ///     Removes the cached entries added by this library.
     /// </summary>
-    void ClearAllCachedEntries();
+    void ClearAllCachedEntries(DbContext context);
 
     /// <summary>
     ///     Gets a cached entry by key.
@@ -30,5 +32,6 @@ public interface IEFCacheServiceProvider
     ///     Invalidates all the cache entries which are dependent on any of the specified root keys.
     /// </summary>
     /// <param name="cacheKey">Stores information of the computed key of the input LINQ query.</param>
-    void InvalidateCacheDependencies(EFCacheKey cacheKey);
+    /// <param name="context">Context used to access the environment in the batch request.</param>
+    void InvalidateCacheDependencies(EFCacheKey cacheKey, Microsoft.EntityFrameworkCore.DbContext context);
 }

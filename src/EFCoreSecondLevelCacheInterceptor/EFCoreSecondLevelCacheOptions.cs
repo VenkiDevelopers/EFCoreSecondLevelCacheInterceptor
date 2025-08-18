@@ -1,4 +1,5 @@
 using System;
+using Microsoft.EntityFrameworkCore;
 #if NET9_0 || NET5_0 || NET6_0 || NET7_0 || NET8_0
 using System.Text.Json;
 #endif

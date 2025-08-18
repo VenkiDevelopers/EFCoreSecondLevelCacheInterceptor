@@ -101,7 +101,7 @@ public class EFEasyCachingCoreProvider : IEFCacheServiceProvider
     /// <summary>
     ///     Removes the cached entries added by this library.
     /// </summary>
-    public void ClearAllCachedEntries()
+    public void ClearAllCachedEntries(Microsoft.EntityFrameworkCore.DbContext context)
     {
         var easyCachingProvider = GetEasyCachingProvider(cacheKey: null);
 
@@ -110,7 +110,7 @@ public class EFEasyCachingCoreProvider : IEFCacheServiceProvider
             case IHybridCachingProvider hcp:
                 // IHybridCachingProvider doesn't have a `Flush()` method:
                 // https://github.com/dotnetcore/EasyCaching/issues/351
-                var cacheKeyPrefix = _cacheKeyPrefixProvider.GetCacheKeyPrefix();
+                var cacheKeyPrefix = _cacheKeyPrefixProvider.GetCacheKeyPrefix(context);
 
                 if (string.IsNullOrWhiteSpace(cacheKeyPrefix))
                 {
@@ -153,7 +153,8 @@ public class EFEasyCachingCoreProvider : IEFCacheServiceProvider
     ///     Invalidates all the cache entries which are dependent on any of the specified root keys.
     /// </summary>
     /// <param name="cacheKey">Stores information of the computed key of the input LINQ query.</param>
-    public void InvalidateCacheDependencies(EFCacheKey cacheKey)
+    /// <param name="context">Context used to access the environment in the batch request.</param>
+    public void InvalidateCacheDependencies(EFCacheKey cacheKey, Microsoft.EntityFrameworkCore.DbContext context)
     {
         if (cacheKey is null)
         {
@@ -185,7 +186,7 @@ public class EFEasyCachingCoreProvider : IEFCacheServiceProvider
                         cacheKey);
                 }
 
-                ClearAllCachedEntries();
+                ClearAllCachedEntries(context);
 
                 return;
             }

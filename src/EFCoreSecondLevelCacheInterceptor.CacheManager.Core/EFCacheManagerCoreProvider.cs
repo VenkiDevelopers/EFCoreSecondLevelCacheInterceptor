@@ -126,7 +126,7 @@ public class EFCacheManagerCoreProvider : IEFCacheServiceProvider
     ///     Invalidates all of the cache entries which are dependent on any of the specified root keys.
     /// </summary>
     /// <param name="cacheKey">Stores information of the computed key of the input LINQ query.</param>
-    public void InvalidateCacheDependencies(EFCacheKey cacheKey)
+    public void InvalidateCacheDependencies(EFCacheKey cacheKey, Microsoft.EntityFrameworkCore.DbContext context)
     {
         if (cacheKey is null)
         {

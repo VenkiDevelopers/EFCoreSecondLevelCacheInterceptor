@@ -44,7 +44,7 @@ public class EFHybridCacheProvider(
     /// <summary>
     ///     Removes the cached entries added by this library.
     /// </summary>
-    public void ClearAllCachedEntries()
+    public void ClearAllCachedEntries(DbContext context)
     {
         InvalidateTaggedEntries(cacheDependenciesStore.GetAllCacheDependencies());
 
@@ -73,7 +73,7 @@ public class EFHybridCacheProvider(
     ///     Invalidates all the cache entries which are dependent on any of the specified root keys.
     /// </summary>
     /// <param name="cacheKey">Stores information of the computed key of the input LINQ query.</param>
-    public void InvalidateCacheDependencies(EFCacheKey cacheKey)
+    public void InvalidateCacheDependencies(EFCacheKey cacheKey, Microsoft.EntityFrameworkCore.DbContext context)
     {
         ArgumentNullException.ThrowIfNull(cacheKey);
 

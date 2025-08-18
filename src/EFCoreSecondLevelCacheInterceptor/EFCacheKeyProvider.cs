@@ -81,7 +81,7 @@ public class EFCacheKeyProvider : IEFCacheKeyProvider
             throw new ArgumentNullException(nameof(cachePolicy));
         }
 
-        var cacheKey = getCacheKey(command, cachePolicy.CacheSaltKey);
+        var cacheKey = GetCacheKey(command, cachePolicy.CacheSaltKey);
         var cacheKeyPrefix = _cacheKeyPrefixProvider.GetCacheKeyPrefix(context);
         var cacheKeyHash =
             !string.IsNullOrEmpty(cacheKeyPrefix)

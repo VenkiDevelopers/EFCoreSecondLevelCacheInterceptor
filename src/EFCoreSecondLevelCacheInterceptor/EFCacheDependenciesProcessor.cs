@@ -79,7 +79,7 @@ public class EFCacheDependenciesProcessor : IEFCacheDependenciesProcessor
 
         if (cacheDependencies.Count != 0)
         {
-            logProcess(tableNames, textsInsideSquareBrackets, cacheDependencies);
+            LogProcess(tableNames, textsInsideSquareBrackets, cacheDependencies, commandText);
             return PrefixCacheDependencies(cacheDependencies, context);
         }
 
@@ -102,7 +102,7 @@ public class EFCacheDependenciesProcessor : IEFCacheDependenciesProcessor
             };
         }
 
-        logProcess(tableNames, textsInsideSquareBrackets, cacheDependencies);
+        LogProcess(tableNames, textsInsideSquareBrackets, cacheDependencies, commandText);
         return PrefixCacheDependencies(cacheDependencies, context);
     }
 
@@ -144,7 +144,7 @@ public class EFCacheDependenciesProcessor : IEFCacheDependenciesProcessor
 
         var cacheKeyPrefix = _cacheKeyPrefixProvider.GetCacheKeyPrefix(context);
         cacheKey.CacheDependencies.Add($"{cacheKeyPrefix}{EFCachePolicy.UnknownsCacheDependency}");
-        _cacheServiceProvider.InvalidateCacheDependencies(cacheKey);
+        _cacheServiceProvider.InvalidateCacheDependencies(cacheKey, context);
 
         if (_logger.IsLoggerEnabled)
         {

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
+using Microsoft.EntityFrameworkCore;
 
 namespace EFCoreSecondLevelCacheInterceptor;
 
@@ -63,7 +64,7 @@ public class EFStackExchangeRedisCacheProvider(
     }
 
     /// <inheritdoc />
-    public void ClearAllCachedEntries()
+    public void ClearAllCachedEntries(DbContext context)
         => logger.NotifyCacheInvalidation(clearAllCachedEntries: true,
             new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
@@ -89,7 +90,7 @@ public class EFStackExchangeRedisCacheProvider(
     }
 
     /// <inheritdoc />
-    public void InvalidateCacheDependencies(EFCacheKey cacheKey)
+    public void InvalidateCacheDependencies(EFCacheKey cacheKey, Microsoft.EntityFrameworkCore.DbContext context)
     {
         if (cacheKey is null)
         {
