@@ -1,5 +1,9 @@
 using System;
-using Microsoft.EntityFrameworkCore;
+using System.Collections.Generic;
+using Microsoft.Extensions.DependencyInjection;
+#if NET9_0 || NET5_0 || NET6_0 || NET7_0 || NET8_0
+using System.Text.Json;
+#endif
 
 namespace EFCoreSecondLevelCacheInterceptor;
 
@@ -8,6 +12,18 @@ namespace EFCoreSecondLevelCacheInterceptor;
 /// </summary>
 public class EFCoreSecondLevelCacheSettings
 {
+    /// <summary>
+    ///     Returns a collection of required services
+    /// </summary>
+    public IServiceCollection? Services { get; set; }
+
+#if NET9_0 || NET5_0 || NET6_0 || NET7_0 || NET8_0
+    /// <summary>
+    ///     Options to control the serialization behavior
+    /// </summary>
+    public JsonSerializerOptions? JsonSerializerOptions { get; set; }
+#endif
+
     /// <summary>
     ///     The selected cache provider
     /// </summary>
@@ -24,7 +40,7 @@ public class EFCoreSecondLevelCacheSettings
     public string? ProviderName { get; set; }
 
     /// <summary>
-    ///     This option will let you to choose a different redis database for your current tenant.
+    ///     This option will let you choose a different redis database for your current tenant.
     ///     <![CDATA[ Such as: (serviceProvider, cacheKey) => "redis-db-" + serviceProvider.GetRequiredService<IHttpContextAccesor>().HttpContext.Request.Headers["tenant-id"]; ]]>
     /// </summary>
     public Func<IServiceProvider, EFCacheKey?, string>? CacheProviderName { set; get; }
@@ -55,7 +71,7 @@ public class EFCoreSecondLevelCacheSettings
     /// <summary>
     ///     Cache Specific Queries Options
     /// </summary>
-    public CacheSpecificQueriesOptions CacheSpecificQueriesOptions { get; set; } = new(null);
+    public CacheSpecificQueriesOptions CacheSpecificQueriesOptions { get; set; } = new(entityTypes: null);
 
     /// <summary>
     ///     Cachable Queries Options
@@ -65,12 +81,12 @@ public class EFCoreSecondLevelCacheSettings
     /// <summary>
     ///     Skip Cache Specific Queries Options
     /// </summary>
-    public SkipCacheSpecificQueriesOptions SkipCacheSpecificQueriesOptions { get; set; } = new(null);
+    public SkipCacheSpecificQueriesOptions SkipCacheSpecificQueriesOptions { get; set; } = new(entityTypes: null);
 
     /// <summary>
-    ///     Should the debug level logging be disabled?
+    ///     Should the debug level logging be enabled?
     /// </summary>
-    public bool DisableLogging { set; get; }
+    public bool EnableLogging { set; get; }
 
     /// <summary>
     ///     Fallback on db if the caching provider (redis) is down.
@@ -78,9 +94,15 @@ public class EFCoreSecondLevelCacheSettings
     public bool UseDbCallsIfCachingProviderIsDown { set; get; }
 
     /// <summary>
+    ///     Set it to `false` to disable this caching interceptor.
+    ///     Its default value is `true`.
+    /// </summary>
+    public bool IsCachingInterceptorEnabled { set; get; } = true;
+
+    /// <summary>
     ///     The cache server's availability check interval value.
     /// </summary>
-    public TimeSpan NextCacheServerAvailabilityCheck { set; get; } = TimeSpan.FromMinutes(1);
+    public TimeSpan NextCacheServerAvailabilityCheck { set; get; } = TimeSpan.FromMinutes(value: 1);
 
     /// <summary>
     ///     Possibility to allow caching with explicit transactions.
@@ -99,7 +121,33 @@ public class EFCoreSecondLevelCacheSettings
     public Predicate<string>? SkipCacheInvalidationCommands { set; get; }
 
     /// <summary>
+    ///     Here you can override the default cache-policy of the current query.
+    ///     Return null, if you want to use the default settings.
+    /// </summary>
+    public Func<EFCachePolicyContext, EFCachePolicy?>? OverrideCachePolicy { set; get; }
+
+    /// <summary>
+    ///     Queries containing these types will not be cached.
+    /// </summary>
+    public IList<Type>? SkipCachingDbContexts { set; get; }
+
+    /// <summary>
     ///     Here you can decide based on the correct executing result, should we cache this result or not?
     /// </summary>
     public Predicate<(string CommandText, object Value)>? SkipCachingResults { set; get; }
+
+    /// <summary>
+    ///     If you set DisableLogging to false, this delegate will give you the internal caching events of the library.
+    /// </summary>
+    public Action<EFCacheableLogEvent>? CacheableEvent { set; get; }
+
+    /// <summary>
+    ///     Determines which entities are involved in the current cache-invalidation event.
+    /// </summary>
+    public Action<EFCacheInvalidationInfo>? CacheInvalidationEvent { set; get; }
+
+    /// <summary>
+    ///     Provides some optional data
+    /// </summary>
+    public object? AdditionalData { set; get; }
 }

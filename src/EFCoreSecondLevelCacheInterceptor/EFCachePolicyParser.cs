@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -17,25 +14,25 @@ public class EFCachePolicyParser : IEFCachePolicyParser
     /// </summary>
     public static readonly string EFCachePolicyTagPrefix = $"-- {nameof(EFCachePolicy)}";
 
-    private static readonly HashSet<string> _nonDeterministicFunctions = new(StringComparer.OrdinalIgnoreCase)
-                                                                         {
-                                                                             "NEWID()",
-                                                                             "GETDATE()",
-                                                                             "GETUTCDATE()",
-                                                                             "SYSDATETIME()",
-                                                                             "SYSUTCDATETIME()",
-                                                                             "SYSDATETIMEOFFSET()",
-                                                                             "CURRENT_USER()",
-                                                                             "CURRENT_TIMESTAMP()",
-                                                                             "HOST_NAME()",
-                                                                             "USER_NAME()",
-                                                                             "NOW()",
-                                                                             "getguid()",
-                                                                             "uuid_generate_v4()",
-                                                                             "current_timestamp",
-                                                                             "current_date",
-                                                                             "current_time",
-                                                                         };
+    private static readonly HashSet<string> NonDeterministicFunctions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "NEWID()",
+        "GETDATE()",
+        "GETUTCDATE()",
+        "SYSDATETIME()",
+        "SYSUTCDATETIME()",
+        "SYSDATETIMEOFFSET()",
+        "CURRENT_USER()",
+        "CURRENT_TIMESTAMP()",
+        "HOST_NAME()",
+        "USER_NAME()",
+        "NOW()",
+        "getguid()",
+        "uuid_generate_v4()",
+        "current_timestamp",
+        "current_date",
+        "current_time"
+    };
 
     private readonly EFCoreSecondLevelCacheSettings _cacheSettings;
     private readonly IEFDebugLogger _logger;
@@ -45,8 +42,7 @@ public class EFCachePolicyParser : IEFCachePolicyParser
     /// <summary>
     ///     EFCachePolicy Parser Utils
     /// </summary>
-    public EFCachePolicyParser(
-        IOptions<EFCoreSecondLevelCacheSettings> cacheSettings,
+    public EFCachePolicyParser(IOptions<EFCoreSecondLevelCacheSettings> cacheSettings,
         IEFSqlCommandsProcessor sqlCommandsProcessor,
         IEFDebugLogger logger,
         ILogger<EFCachePolicyParser> policyParserLogger)
@@ -57,8 +53,7 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         }
 
         _cacheSettings = cacheSettings.Value;
-        _sqlCommandsProcessor =
-            sqlCommandsProcessor ?? throw new ArgumentNullException(nameof(sqlCommandsProcessor));
+        _sqlCommandsProcessor = sqlCommandsProcessor ?? throw new ArgumentNullException(nameof(sqlCommandsProcessor));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _policyParserLogger = policyParserLogger;
     }
@@ -66,9 +61,9 @@ public class EFCachePolicyParser : IEFCachePolicyParser
     /// <summary>
     ///     Does `commandText` contain EFCachePolicyTagPrefix?
     /// </summary>
-    public bool HasEFCachePolicy(string commandText) =>
-        !string.IsNullOrWhiteSpace(commandText)
-        && commandText.Contains(EFCachePolicyTagPrefix, StringComparison.Ordinal);
+    public bool HasEFCachePolicy(string commandText)
+        => !string.IsNullOrWhiteSpace(commandText) &&
+           commandText.Contains(EFCachePolicyTagPrefix, StringComparison.Ordinal);
 
     /// <summary>
     ///     Removes the EFCachePolicy line from the commandText
@@ -81,19 +76,22 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         }
 
         var startIndex = commandText.IndexOf(EFCachePolicyTagPrefix, StringComparison.Ordinal);
+
         if (startIndex == -1)
         {
             return commandText;
         }
 
-        var endIndex = commandText.IndexOf('\n', startIndex);
+        var endIndex = commandText.IndexOf(value: '\n', startIndex);
+
         if (endIndex == -1)
         {
             return commandText;
         }
 
-        var additionalNewlineIndex = commandText.IndexOf('\n', endIndex + 1) - endIndex;
-        if (additionalNewlineIndex == 1 || additionalNewlineIndex == 2)
+        var additionalNewlineIndex = commandText.IndexOf(value: '\n', endIndex + 1) - endIndex;
+
+        if (additionalNewlineIndex is 1 or 2)
         {
             // EF's TagWith(..) method inserts an additional line break between
             // comments which we can remove as well
@@ -106,59 +104,88 @@ public class EFCachePolicyParser : IEFCachePolicyParser
     /// <summary>
     ///     Converts the `commandText` to an instance of `EFCachePolicy`
     /// </summary>
-    public EFCachePolicy? GetEFCachePolicy(string commandText, IList<TableEntityInfo> allEntityTypes)
+    public (EFCachePolicy? CachePolicy, bool ShouldSkipCaching) GetEFCachePolicy(string commandText,
+        IList<TableEntityInfo> allEntityTypes)
     {
         if (commandText == null)
         {
             throw new ArgumentNullException(nameof(commandText));
         }
 
-        if (containsNonDeterministicFunction(commandText))
+        if (ContainsNonDeterministicFunction(commandText) || ShouldSkipCachingCommands(commandText))
         {
-            return null;
+            return (null, true);
         }
 
-        if (shouldSkipCachingCommands(commandText))
-        {
-            return null;
-        }
+        var efCachePolicy = GetParsedPolicy(commandText) ?? GetSpecificGlobalPolicy(commandText, allEntityTypes) ??
+            GetSkippedGlobalPolicy(commandText, allEntityTypes) ?? GetGlobalPolicy(commandText);
 
-        var efCachePolicy = getParsedPolicy(commandText)
-                            ?? getSpecificGlobalPolicy(commandText, allEntityTypes)
-                            ?? getSkippedGlobalPolicy(commandText, allEntityTypes)
-                            ?? getGlobalPolicy(commandText);
+        efCachePolicy = TryOverrideCachePolicy(efCachePolicy, commandText, allEntityTypes);
+
         if (efCachePolicy != null && _logger.IsLoggerEnabled)
         {
-            _policyParserLogger.LogDebug("Using EFCachePolicy: {EfCachePolicy}.", efCachePolicy);
+            var message = $"Using EFCachePolicy: {efCachePolicy}.";
+            _policyParserLogger.LogDebug(message: "Using EFCachePolicy: {EfCachePolicy}.", efCachePolicy);
+
+            _logger.NotifyCacheableEvent(CacheableLogEventId.CachePolicyCalculated, message, commandText,
+                efCacheKey: null);
+        }
+
+        return (efCachePolicy, false);
+    }
+
+    private EFCachePolicy? TryOverrideCachePolicy(EFCachePolicy? efCachePolicy,
+        string commandText,
+        IList<TableEntityInfo> allEntityTypes)
+    {
+        if (_cacheSettings.OverrideCachePolicy is null)
+        {
+            return efCachePolicy;
+        }
+
+        var newCachePolicy = _cacheSettings.OverrideCachePolicy(new EFCachePolicyContext
+        {
+            CommandText = commandText,
+            CommandTableNames = _sqlCommandsProcessor.GetSqlCommandTableNames(commandText),
+            CommandEntityTypes = _sqlCommandsProcessor.GetSqlCommandEntityTypes(commandText, allEntityTypes),
+            IsCrudCommand = _sqlCommandsProcessor.IsCrudCommand(commandText),
+            CommandCachePolicy = efCachePolicy
+        });
+
+        if (newCachePolicy is not null)
+        {
+            efCachePolicy = newCachePolicy;
         }
 
         return efCachePolicy;
     }
 
-    private bool shouldSkipCachingCommands(string commandText)
+    private bool ShouldSkipCachingCommands(string commandText)
     {
         var result = _cacheSettings.SkipCachingCommands != null && _cacheSettings.SkipCachingCommands(commandText);
+
         if (result && _logger.IsLoggerEnabled)
         {
-            _policyParserLogger
-                .LogDebug("Skipped caching of this command[{CommandText}] based on the provided predicate.",
-                          commandText);
+            var message = $"Skipped caching of this command[{commandText}] based on the provided predicate.";
+            _policyParserLogger.LogDebug(message);
+            _logger.NotifyCacheableEvent(CacheableLogEventId.CachingSkipped, message, commandText, efCacheKey: null);
         }
 
         return result;
     }
 
-    private EFCachePolicy? getSpecificGlobalPolicy(string commandText, IList<TableEntityInfo> allEntityTypes)
+    private EFCachePolicy? GetSpecificGlobalPolicy(string commandText, IList<TableEntityInfo> allEntityTypes)
     {
         var options = _cacheSettings.CacheSpecificQueriesOptions;
-        if (options?.IsActive != true
-            || _sqlCommandsProcessor.IsCrudCommand(commandText)
-            || commandText.Contains(EFCachedQueryExtensions.IsNotCachableMarker, StringComparison.Ordinal))
+
+        if (options?.IsActive != true || _sqlCommandsProcessor.IsCrudCommand(commandText) ||
+            commandText.Contains(EFCachedQueryExtensions.IsNotCachableMarker, StringComparison.Ordinal))
         {
             return null;
         }
 
         var shouldBeCached = false;
+
         if (options.TableNames != null)
         {
             shouldBeCached = ShouldCacheQueriesContainingTableNames(commandText, options);
@@ -170,12 +197,11 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         }
 
         return shouldBeCached
-                   ? new EFCachePolicy().ExpirationMode(options.ExpirationMode).Timeout(options.Timeout)
-                   : null;
+            ? new EFCachePolicy().ExpirationMode(options.ExpirationMode).Timeout(options.Timeout)
+            : null;
     }
 
-    private bool ShouldCacheQueriesContainingTableTypes(
-        string commandText,
+    private bool ShouldCacheQueriesContainingTableTypes(string commandText,
         CacheSpecificQueriesOptions options,
         IList<TableEntityInfo> allEntityTypes)
     {
@@ -185,6 +211,7 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         }
 
         var queryEntityTypes = _sqlCommandsProcessor.GetSqlCommandEntityTypes(commandText, allEntityTypes);
+
         if (queryEntityTypes.Count == 0)
         {
             return false;
@@ -193,7 +220,7 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         switch (options.TableTypeComparison)
         {
             case TableTypeComparison.Contains:
-                if (queryEntityTypes.Any(entityType => options.EntityTypes.Contains(entityType)))
+                if (queryEntityTypes.Any(options.EntityTypes.Contains))
                 {
                     return true;
                 }
@@ -208,15 +235,14 @@ public class EFCachePolicyParser : IEFCachePolicyParser
                 break;
             case TableTypeComparison.ContainsEvery:
                 if (queryEntityTypes.OrderBy(x => x.FullName, StringComparer.Ordinal)
-                                    .SequenceEqual(options.EntityTypes.OrderBy(x => x.FullName,
-                                                                               StringComparer.Ordinal)))
+                    .SequenceEqual(options.EntityTypes.OrderBy(x => x.FullName, StringComparer.Ordinal)))
                 {
                     return true;
                 }
 
                 break;
             case TableTypeComparison.ContainsOnly:
-                if (queryEntityTypes.All(x => options.EntityTypes.Contains(x)))
+                if (queryEntityTypes.All(options.EntityTypes.Contains))
                 {
                     return true;
                 }
@@ -224,8 +250,7 @@ public class EFCachePolicyParser : IEFCachePolicyParser
                 break;
             case TableTypeComparison.DoesNotContainEvery:
                 if (!queryEntityTypes.OrderBy(x => x.FullName, StringComparer.Ordinal)
-                                     .SequenceEqual(options.EntityTypes.OrderBy(x => x.FullName,
-                                                                                StringComparer.Ordinal)))
+                        .SequenceEqual(options.EntityTypes.OrderBy(x => x.FullName, StringComparer.Ordinal)))
                 {
                     return true;
                 }
@@ -236,9 +261,7 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         return false;
     }
 
-    private bool ShouldCacheQueriesContainingTableNames(
-        string commandText,
-        CacheSpecificQueriesOptions options)
+    private bool ShouldCacheQueriesContainingTableNames(string commandText, CacheSpecificQueriesOptions options)
     {
         if (options.TableNames is null || !options.TableNames.Any())
         {
@@ -246,6 +269,7 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         }
 
         var commandTableNames = _sqlCommandsProcessor.GetSqlCommandTableNames(commandText);
+
         if (commandTableNames.Count == 0)
         {
             return false;
@@ -254,53 +278,46 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         switch (options.TableNameComparison)
         {
             case TableNameComparison.Contains:
-                if (options.TableNames.Any(tableName =>
-                                               commandTableNames.Contains(tableName, StringComparer.OrdinalIgnoreCase)))
+                if (options.TableNames.Any(commandTableNames.Contains))
                 {
                     return true;
                 }
 
                 break;
             case TableNameComparison.DoesNotContain:
-                if (options.TableNames.Any(tableName =>
-                                               !commandTableNames.Contains(tableName,
-                                                                           StringComparer.OrdinalIgnoreCase)))
+                if (options.TableNames.Any(tableName => !commandTableNames.Contains(tableName)))
                 {
                     return true;
                 }
 
                 break;
             case TableNameComparison.EndsWith:
-                if (options.TableNames.Any(tableName =>
-                                               commandTableNames.EndsWith(tableName,
-                                                                          StringComparison.OrdinalIgnoreCase)))
+                if (options.TableNames.Any(tableName
+                        => commandTableNames.EndsWith(tableName, StringComparison.OrdinalIgnoreCase)))
                 {
                     return true;
                 }
 
                 break;
             case TableNameComparison.DoesNotEndWith:
-                if (options.TableNames.Any(tableName =>
-                                               !commandTableNames.EndsWith(tableName,
-                                                                           StringComparison.OrdinalIgnoreCase)))
+                if (options.TableNames.Any(tableName
+                        => !commandTableNames.EndsWith(tableName, StringComparison.OrdinalIgnoreCase)))
                 {
                     return true;
                 }
 
                 break;
             case TableNameComparison.StartsWith:
-                if (options.TableNames.Any(tableName =>
-                                               commandTableNames.StartsWith(tableName,
-                                                                            StringComparison.OrdinalIgnoreCase)))
+                if (options.TableNames.Any(tableName
+                        => commandTableNames.StartsWith(tableName, StringComparison.OrdinalIgnoreCase)))
                 {
                     return true;
                 }
 
                 break;
             case TableNameComparison.DoesNotStartWith:
-                if (options.TableNames.Any(tableName =>
-                                               !commandTableNames.StartsWith(tableName,
-                                                                             StringComparison.OrdinalIgnoreCase)))
+                if (options.TableNames.Any(tableName
+                        => !commandTableNames.StartsWith(tableName, StringComparison.OrdinalIgnoreCase)))
                 {
                     return true;
                 }
@@ -332,22 +349,23 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         return false;
     }
 
-    private EFCachePolicy? getSkippedGlobalPolicy(string commandText, IList<TableEntityInfo> allEntityTypes)
+    private EFCachePolicy? GetSkippedGlobalPolicy(string commandText, IList<TableEntityInfo> allEntityTypes)
     {
         var options = _cacheSettings.SkipCacheSpecificQueriesOptions;
-        if (options?.IsActive != true
-            || _sqlCommandsProcessor.IsCrudCommand(commandText)
-            || commandText.Contains(EFCachedQueryExtensions.IsNotCachableMarker, StringComparison.Ordinal))
+
+        if (options?.IsActive != true || _sqlCommandsProcessor.IsCrudCommand(commandText) ||
+            commandText.Contains(EFCachedQueryExtensions.IsNotCachableMarker, StringComparison.Ordinal))
         {
             return null;
         }
 
         var shouldBeCached = true;
+
         if (options.TableNames != null)
         {
             var commandTableNames = _sqlCommandsProcessor.GetSqlCommandTableNames(commandText);
-            if (options.TableNames.Any(tableName =>
-                                           commandTableNames.Contains(tableName, StringComparer.OrdinalIgnoreCase)))
+
+            if (options.TableNames.Any(commandTableNames.Contains))
             {
                 shouldBeCached = false;
             }
@@ -356,48 +374,52 @@ public class EFCachePolicyParser : IEFCachePolicyParser
         if (options.EntityTypes != null)
         {
             var queryEntityTypes = _sqlCommandsProcessor.GetSqlCommandEntityTypes(commandText, allEntityTypes);
-            if (queryEntityTypes.Any(entityType => options.EntityTypes.Contains(entityType)))
+
+            if (queryEntityTypes.Any(options.EntityTypes.Contains))
             {
                 shouldBeCached = false;
             }
         }
 
         return shouldBeCached
-                   ? new EFCachePolicy().ExpirationMode(options.ExpirationMode).Timeout(options.Timeout)
-                   : null;
+            ? new EFCachePolicy().ExpirationMode(options.ExpirationMode).Timeout(options.Timeout)
+            : null;
     }
 
-    private EFCachePolicy? getGlobalPolicy(string commandText)
+    private EFCachePolicy? GetGlobalPolicy(string commandText)
     {
         var cacheAllQueriesOptions = _cacheSettings.CacheAllQueriesOptions;
-        return cacheAllQueriesOptions.IsActive
-               && !_sqlCommandsProcessor.IsCrudCommand(commandText)
-               && !commandText.Contains(EFCachedQueryExtensions.IsNotCachableMarker, StringComparison.Ordinal)
-                   ? new EFCachePolicy().ExpirationMode(cacheAllQueriesOptions.ExpirationMode)
-                                        .Timeout(cacheAllQueriesOptions.Timeout)
-                   : null;
+
+        return cacheAllQueriesOptions.IsActive && !_sqlCommandsProcessor.IsCrudCommand(commandText) &&
+               !commandText.Contains(EFCachedQueryExtensions.IsNotCachableMarker, StringComparison.Ordinal)
+            ? new EFCachePolicy().ExpirationMode(cacheAllQueriesOptions.ExpirationMode)
+                .Timeout(cacheAllQueriesOptions.Timeout)
+            : null;
     }
 
-    private EFCachePolicy? getParsedPolicy(string commandText)
+    private EFCachePolicy? GetParsedPolicy(string commandText)
     {
         if (!HasEFCachePolicy(commandText))
         {
             return null;
         }
 
-        var commandTextLines = commandText.Split('\n');
-        var efCachePolicyCommentLine = commandTextLines
-                                       .First(textLine => textLine.StartsWith(EFCachePolicyTagPrefix,
-                                                                              StringComparison.Ordinal)).Trim();
+        var commandTextLines = commandText.Split(separator: '\n');
 
-        var parts = efCachePolicyCommentLine.Split(new[] { EFCachePolicy.PartsSeparator },
-                                                   StringSplitOptions.RemoveEmptyEntries);
+        var efCachePolicyCommentLine = commandTextLines
+            .First(textLine => textLine.StartsWith(EFCachePolicyTagPrefix, StringComparison.Ordinal))
+            .Trim();
+
+        var parts = efCachePolicyCommentLine.Split([EFCachePolicy.PartsSeparator],
+            StringSplitOptions.RemoveEmptyEntries);
+
         if (parts.Length != 2)
         {
             return null;
         }
 
-        var options = parts[1].Split(new[] { EFCachePolicy.ItemsSeparator }, StringSplitOptions.None);
+        var options = parts[1].Split([EFCachePolicy.ItemsSeparator], StringSplitOptions.None);
+
         if (options.Length < 2)
         {
             return null;
@@ -408,48 +430,52 @@ public class EFCachePolicyParser : IEFCachePolicyParser
             return null;
         }
 
-        if (!TimeSpan.TryParse(options[1], CultureInfo.InvariantCulture, out var timeout))
+        TimeSpan? cacheTimeout = null;
+
+        if (TimeSpan.TryParse(options[1], CultureInfo.InvariantCulture, out var timeout))
         {
-            return null;
+            cacheTimeout = timeout;
         }
 
         var saltKey = options.Length >= 3 ? options[2] : string.Empty;
 
         var cacheDependencies = options.Length >= 4
-                                    ? options[3].Split(new[] { EFCachePolicy.CacheDependenciesSeparator },
-                                                       StringSplitOptions.RemoveEmptyEntries)
-                                    : Array.Empty<string>();
+            ? options[3].Split([EFCachePolicy.CacheDependenciesSeparator], StringSplitOptions.RemoveEmptyEntries)
+            : [];
 
         var isDefaultCacheableMethod = options.Length >= 5 && bool.Parse(options[4]);
+
         if (isDefaultCacheableMethod && _cacheSettings.CacheAllQueriesOptions.IsActive)
         {
             expirationMode = _cacheSettings.CacheAllQueriesOptions.ExpirationMode;
-            timeout = _cacheSettings.CacheAllQueriesOptions.Timeout;
+            cacheTimeout = _cacheSettings.CacheAllQueriesOptions.Timeout;
         }
         else if (isDefaultCacheableMethod && _cacheSettings.CachableQueriesOptions.IsActive)
         {
             expirationMode = _cacheSettings.CachableQueriesOptions.ExpirationMode;
-            timeout = _cacheSettings.CachableQueriesOptions.Timeout;
+            cacheTimeout = _cacheSettings.CachableQueriesOptions.Timeout;
         }
 
-        return new EFCachePolicy().ExpirationMode(expirationMode).SaltKey(saltKey).Timeout(timeout)
-                                  .CacheDependencies(cacheDependencies);
+        return new EFCachePolicy().ExpirationMode(expirationMode)
+            .SaltKey(saltKey)
+            .Timeout(cacheTimeout)
+            .CacheDependencies(cacheDependencies);
     }
 
-    private bool containsNonDeterministicFunction(string commandText)
-    {
-        return _nonDeterministicFunctions.Any(item =>
-                                              {
-                                                  var hasFn =
-                                                      commandText.Contains(item, StringComparison.OrdinalIgnoreCase);
-                                                  if (hasFn && _logger.IsLoggerEnabled)
-                                                  {
-                                                      _policyParserLogger
-                                                          .LogDebug("Skipped caching because of the non-deterministic function -> `{Item}`.",
-                                                                    item);
-                                                  }
+    private bool ContainsNonDeterministicFunction(string commandText)
+        => NonDeterministicFunctions.Any(item =>
+        {
+            var hasFn = commandText.Contains(item, StringComparison.OrdinalIgnoreCase);
 
-                                                  return hasFn;
-                                              });
-    }
+            if (hasFn && _logger.IsLoggerEnabled)
+            {
+                var message = $"Skipped caching because of the non-deterministic function -> `{item}`.";
+                _policyParserLogger.LogDebug(message);
+
+                _logger.NotifyCacheableEvent(CacheableLogEventId.CachingSkipped, message, commandText,
+                    efCacheKey: null);
+            }
+
+            return hasFn;
+        });
 }

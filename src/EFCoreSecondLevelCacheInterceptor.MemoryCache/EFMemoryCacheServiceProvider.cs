@@ -1,34 +1,24 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace EFCoreSecondLevelCacheInterceptor;
 
-/// <summary>
+/// <remarks>
 ///     Using IMemoryCache as a cache service.
-/// </summary>
-public class EFMemoryCacheServiceProvider : IEFCacheServiceProvider
+/// </remarks>
+public class EFMemoryCacheServiceProvider(
+    IMemoryCache memoryCache,
+    IMemoryCacheChangeTokenProvider signal,
+    IEFDebugLogger logger) : IEFCacheServiceProvider
 {
-    private readonly IMemoryCache _memoryCache;
-    private readonly IMemoryCacheChangeTokenProvider _signal;
-
-    /// <summary>
-    ///     Using IMemoryCache as a cache service.
-    /// </summary>
-    public EFMemoryCacheServiceProvider(
-        IMemoryCache memoryCache,
-        IMemoryCacheChangeTokenProvider signal)
-    {
-        _memoryCache = memoryCache;
-        _signal = signal;
-    }
-
     /// <summary>
     ///     Adds a new item to the cache.
     /// </summary>
     /// <param name="cacheKey">key</param>
     /// <param name="value">value</param>
     /// <param name="cachePolicy">Defines the expiration mode of the cache item.</param>
-    public void InsertValue(EFCacheKey cacheKey, EFCachedData value, EFCachePolicy cachePolicy)
+    public void InsertValue(EFCacheKey cacheKey, EFCachedData? value, EFCachePolicy cachePolicy)
     {
         if (cacheKey is null)
         {
@@ -40,28 +30,37 @@ public class EFMemoryCacheServiceProvider : IEFCacheServiceProvider
             throw new ArgumentNullException(nameof(cachePolicy));
         }
 
-        if (value == null)
+        value ??= new EFCachedData
         {
-            value = new EFCachedData { IsNull = true };
-        }
+            IsNull = true
+        };
 
-        var options = new MemoryCacheEntryOptions { Size = 1 };
+        var options = new MemoryCacheEntryOptions
+        {
+            Size = 1
+        };
 
-        if (cachePolicy.CacheExpirationMode == CacheExpirationMode.Absolute)
+        switch (cachePolicy.CacheExpirationMode)
         {
-            options.AbsoluteExpirationRelativeToNow = cachePolicy.CacheTimeout;
-        }
-        else
-        {
-            options.SlidingExpiration = cachePolicy.CacheTimeout;
+            case CacheExpirationMode.NeverRemove:
+                // the item will theoretically remain cached indefinitely
+                break;
+            case CacheExpirationMode.Absolute:
+                options.AbsoluteExpirationRelativeToNow = cachePolicy.CacheTimeout;
+
+                break;
+            default:
+                options.SlidingExpiration = cachePolicy.CacheTimeout;
+
+                break;
         }
 
         foreach (var rootCacheKey in cacheKey.CacheDependencies)
         {
-            options.ExpirationTokens.Add(_signal.GetChangeToken(rootCacheKey));
+            options.ExpirationTokens.Add(signal.GetChangeToken(rootCacheKey));
         }
 
-        _memoryCache.Set(cacheKey.KeyHash, value, options);
+        memoryCache.Set(cacheKey.KeyHash, value, options);
     }
 
     /// <summary>
@@ -69,7 +68,10 @@ public class EFMemoryCacheServiceProvider : IEFCacheServiceProvider
     /// </summary>
     public void ClearAllCachedEntries()
     {
-        _signal.RemoveAllChangeTokens();
+        signal.RemoveAllChangeTokens();
+
+        logger.NotifyCacheInvalidation(clearAllCachedEntries: true,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -85,11 +87,11 @@ public class EFMemoryCacheServiceProvider : IEFCacheServiceProvider
             throw new ArgumentNullException(nameof(cacheKey));
         }
 
-        return _memoryCache.Get<EFCachedData>(cacheKey.KeyHash);
+        return memoryCache.Get<EFCachedData>(cacheKey.KeyHash);
     }
 
     /// <summary>
-    ///     Invalidates all of the cache entries which are dependent on any of the specified root keys.
+    ///     Invalidates all the cache entries which are dependent on any of the specified root keys.
     /// </summary>
     /// <param name="cacheKey">Stores information of the computed key of the input LINQ query.</param>
     public void InvalidateCacheDependencies(EFCacheKey cacheKey)
@@ -101,7 +103,7 @@ public class EFMemoryCacheServiceProvider : IEFCacheServiceProvider
 
         foreach (var rootCacheKey in cacheKey.CacheDependencies)
         {
-            _signal.RemoveChangeToken(rootCacheKey);
+            signal.RemoveChangeToken(rootCacheKey);
         }
     }
 }

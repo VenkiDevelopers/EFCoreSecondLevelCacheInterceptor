@@ -17,20 +17,20 @@ public class EFCacheManagerCoreProvider : IEFCacheServiceProvider
     private readonly ICacheManager<EFCachedData> _valuesCacheManager;
 
     /// <summary>
-    ///     Using IMemoryCache as a cache service.
+    ///     Using CacheManagerCore as a cache service.
     /// </summary>
-    public EFCacheManagerCoreProvider(
-        ICacheManager<ISet<string>> dependenciesCacheManager,
+    public EFCacheManagerCoreProvider(ICacheManager<ISet<string>> dependenciesCacheManager,
         ICacheManager<EFCachedData> valuesCacheManager,
         IEFDebugLogger logger,
         ILogger<EFCacheManagerCoreProvider> cacheManagerCoreProviderLogger)
     {
         _dependenciesCacheManager = dependenciesCacheManager ??
                                     throw new ArgumentNullException(nameof(dependenciesCacheManager),
-                                                                    "Please register the `ICacheManager`.");
-        _valuesCacheManager = valuesCacheManager ??
-                              throw new ArgumentNullException(nameof(valuesCacheManager),
-                                                              "Please register the `ICacheManager`.");
+                                        message: "Please register the `ICacheManager`.");
+
+        _valuesCacheManager = valuesCacheManager ?? throw new ArgumentNullException(nameof(valuesCacheManager),
+            message: "Please register the `ICacheManager`.");
+
         _logger = logger;
         _cacheManagerCoreProviderLogger = cacheManagerCoreProviderLogger;
 
@@ -46,30 +46,31 @@ public class EFCacheManagerCoreProvider : IEFCacheServiceProvider
     /// <param name="cacheKey">key</param>
     /// <param name="value">value</param>
     /// <param name="cachePolicy">Defines the expiration mode of the cache item.</param>
-    public void InsertValue(EFCacheKey cacheKey, EFCachedData value, EFCachePolicy cachePolicy)
+    public void InsertValue(EFCacheKey cacheKey, EFCachedData? value, EFCachePolicy cachePolicy)
     {
         if (cacheKey is null)
         {
             throw new ArgumentNullException(nameof(cacheKey));
         }
 
-        if (value == null)
+        value ??= new EFCachedData
         {
-            value = new EFCachedData { IsNull = true };
-        }
+            IsNull = true
+        };
 
         var keyHash = cacheKey.KeyHash;
 
         foreach (var rootCacheKey in cacheKey.CacheDependencies)
         {
-            _dependenciesCacheManager.AddOrUpdate(
-                                                  rootCacheKey,
-                                                  new HashSet<string>(StringComparer.OrdinalIgnoreCase) { keyHash },
-                                                  set =>
-                                                  {
-                                                      set.Add(keyHash);
-                                                      return set;
-                                                  });
+            _dependenciesCacheManager.AddOrUpdate(rootCacheKey, new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                keyHash
+            }, set =>
+            {
+                set.Add(keyHash);
+
+                return set;
+            });
         }
 
         if (cachePolicy == null)
@@ -78,14 +79,18 @@ public class EFCacheManagerCoreProvider : IEFCacheServiceProvider
         }
         else
         {
-            _valuesCacheManager.Add(new CacheItem<EFCachedData>(
-                                                                keyHash,
-                                                                value,
-                                                                cachePolicy.CacheExpirationMode ==
-                                                                CacheExpirationMode.Absolute
-                                                                    ? ExpirationMode.Absolute
-                                                                    : ExpirationMode.Sliding,
-                                                                cachePolicy.CacheTimeout));
+            if (cachePolicy.CacheExpirationMode == CacheExpirationMode.NeverRemove ||
+                !cachePolicy.CacheTimeout.HasValue)
+            {
+                _valuesCacheManager.Add(new CacheItem<EFCachedData>(keyHash, value));
+            }
+            else if (cachePolicy.CacheTimeout.HasValue)
+            {
+                _valuesCacheManager.Add(new CacheItem<EFCachedData>(keyHash, value,
+                    cachePolicy.CacheExpirationMode == CacheExpirationMode.Absolute
+                        ? ExpirationMode.Absolute
+                        : ExpirationMode.Sliding, cachePolicy.CacheTimeout.Value));
+            }
         }
     }
 
@@ -96,6 +101,9 @@ public class EFCacheManagerCoreProvider : IEFCacheServiceProvider
     {
         _valuesCacheManager.Clear();
         _dependenciesCacheManager.Clear();
+
+        _logger.NotifyCacheInvalidation(clearAllCachedEntries: true,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -134,16 +142,22 @@ public class EFCacheManagerCoreProvider : IEFCacheServiceProvider
 
             var cachedValue = _valuesCacheManager.Get<EFCachedData>(cacheKey.KeyHash);
             var dependencyKeys = _dependenciesCacheManager.Get<HashSet<string>>(rootCacheKey);
+
             if (AreRootCacheKeysExpired(cachedValue, dependencyKeys))
             {
                 if (_logger.IsLoggerEnabled)
                 {
-                    _cacheManagerCoreProviderLogger.LogDebug(CacheableEventId.QueryResultInvalidated,
-                                                             "Invalidated all of the cache entries due to early expiration of a root cache key[{RootCacheKey}].",
-                                                             rootCacheKey);
+                    var message =
+                        $"Invalidated all of the cache entries due to early expiration of a root cache key[{rootCacheKey}].";
+
+                    _cacheManagerCoreProviderLogger.LogDebug(CacheableEventId.QueryResultInvalidated, message);
+
+                    _logger.NotifyCacheableEvent(CacheableLogEventId.QueryResultInvalidated, message, commandText: "",
+                        cacheKey);
                 }
 
                 ClearAllCachedEntries();
+
                 return;
             }
 

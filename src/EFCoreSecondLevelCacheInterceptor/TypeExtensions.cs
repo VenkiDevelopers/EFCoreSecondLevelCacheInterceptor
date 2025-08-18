@@ -29,6 +29,11 @@ public static class TypeExtensions
     public static readonly Type ByteType = typeof(byte);
 
     /// <summary>
+    ///     Cached version of typeof(sbyte)
+    /// </summary>
+    public static readonly Type SByteType = typeof(sbyte);
+
+    /// <summary>
     ///     Cached version of typeof(string)
     /// </summary>
     public static readonly Type StringType = typeof(string);
@@ -64,6 +69,11 @@ public static class TypeExtensions
     public static readonly Type ShortType = typeof(short);
 
     /// <summary>
+    ///     Cached version of typeof(ushort)
+    /// </summary>
+    public static readonly Type UShortType = typeof(ushort);
+
+    /// <summary>
     ///     Cached version of typeof(int)
     /// </summary>
     public static readonly Type IntType = typeof(int);
@@ -93,28 +103,28 @@ public static class TypeExtensions
     /// </summary>
     /// <param name="value"></param>
     /// <returns></returns>
-    public static bool IsNull(this object? value) => value is null || value is DBNull;
+    public static bool IsNull(this object? value) => value is null or DBNull;
 
     /// <summary>
     ///     IsGenericType or IsArray
     /// </summary>
     /// <param name="expectedValueType"></param>
     /// <returns></returns>
-    public static bool IsArrayOrGenericList(Type? expectedValueType) =>
-        (expectedValueType?.IsGenericType == true && expectedValueType.GetGenericTypeDefinition() == typeof(List<>)) ||
-        expectedValueType?.IsArray == true;
+    public static bool IsArrayOrGenericList(Type? expectedValueType)
+        => (expectedValueType?.IsGenericType == true &&
+            expectedValueType.GetGenericTypeDefinition() == typeof(List<>)) || expectedValueType?.IsArray == true;
 
     /// <summary>
     ///     Is it a number type
     /// </summary>
     /// <param name="type"></param>
     /// <returns></returns>
-    public static bool IsNumber(Type type) =>
-        type == UintType || type == IntType ||
-        type == UlongTYpe || type == LongType ||
-        type == ShortType || type == ByteType || type == CharType;
+    public static bool IsNumber(Type type)
+        => type == UintType || type == IntType || type == UlongTYpe || type == LongType || type == UShortType ||
+           type == ShortType || type == SByteType || type == ByteType || type == FloatType || type == DoubleType ||
+           type == DecimalType || type == CharType;
 
-#if NET8_0 || NET7_0 || NET6_0
+#if NET9_0 || NET8_0 || NET7_0 || NET6_0
     /// <summary>
     ///     Cached version of typeof(DateOnly)
     /// </summary>

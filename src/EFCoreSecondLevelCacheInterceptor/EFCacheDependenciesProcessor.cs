@@ -23,8 +23,7 @@ public class EFCacheDependenciesProcessor : IEFCacheDependenciesProcessor
     /// <summary>
     ///     Cache Dependencies Calculator
     /// </summary>
-    public EFCacheDependenciesProcessor(
-        IEFDebugLogger logger,
+    public EFCacheDependenciesProcessor(IEFDebugLogger logger,
         ILogger<EFCacheDependenciesProcessor> dependenciesProcessorLogger,
         IEFCacheServiceProvider cacheServiceProvider,
         IEFSqlCommandsProcessor sqlCommandsProcessor,
@@ -73,10 +72,11 @@ public class EFCacheDependenciesProcessor : IEFCacheDependenciesProcessor
         }
 
         var textsInsideSquareBrackets = _sqlCommandsProcessor.GetSqlCommandTableNames(commandText);
+
         var cacheDependencies = new SortedSet<string>(
-                                                      tableNames.Intersect(textsInsideSquareBrackets,
-                                                                           StringComparer.OrdinalIgnoreCase),
-                                                      StringComparer.OrdinalIgnoreCase);
+            tableNames.Intersect(textsInsideSquareBrackets, StringComparer.OrdinalIgnoreCase),
+            StringComparer.OrdinalIgnoreCase);
+
         if (cacheDependencies.Count != 0)
         {
             logProcess(tableNames, textsInsideSquareBrackets, cacheDependencies);
@@ -84,19 +84,22 @@ public class EFCacheDependenciesProcessor : IEFCacheDependenciesProcessor
         }
 
         cacheDependencies = cachePolicy.CacheItemsDependencies as SortedSet<string>;
+
         if (cacheDependencies is { Count: 0 })
         {
             if (_logger.IsLoggerEnabled)
             {
-                _dependenciesProcessorLogger
-                    .LogDebug("It's not possible to calculate the related table names of the current query[{CommandText}]. Please use EFCachePolicy.Configure(options => options.CacheDependencies(\"real_table_name_1\", \"real_table_name_2\")) to specify them explicitly.",
-                              commandText);
+                var message =
+                    $"It's not possible to calculate the related table names of the current query[{commandText}]. Please use EFCachePolicy.Configure(options => options.CacheDependencies(\"real_table_name_1\", \"real_table_name_2\")) to specify them explicitly.";
+
+                _dependenciesProcessorLogger.LogDebug(message);
+                _logger.NotifyCacheableEvent(CacheableLogEventId.CachingError, message, commandText, efCacheKey: null);
             }
 
             cacheDependencies = new SortedSet<string>(StringComparer.OrdinalIgnoreCase)
-                                {
-                                    EFCachePolicy.UnknownsCacheDependency,
-                                };
+            {
+                EFCachePolicy.UnknownsCacheDependency
+            };
         }
 
         logProcess(tableNames, textsInsideSquareBrackets, cacheDependencies);
@@ -117,20 +120,23 @@ public class EFCacheDependenciesProcessor : IEFCacheDependenciesProcessor
         {
             if (_logger.IsLoggerEnabled)
             {
-                _dependenciesProcessorLogger.LogDebug("Skipped invalidating a none-CRUD command[{CommandText}].",
-                                                      commandText);
+                var message = $"Skipped invalidating a none-CRUD command[{commandText}].";
+                _dependenciesProcessorLogger.LogDebug(message);
+                _logger.NotifyCacheableEvent(CacheableLogEventId.InvalidationSkipped, message, commandText, cacheKey);
             }
 
             return false;
         }
 
-        if (shouldSkipCacheInvalidationCommands(commandText))
+        if (ShouldSkipCacheInvalidationCommands(commandText))
         {
             if (_logger.IsLoggerEnabled)
             {
-                _dependenciesProcessorLogger
-                    .LogDebug("Skipped invalidating the related cache entries of this query[{CommandText}] based on the provided predicate.",
-                              commandText);
+                var message =
+                    $"Skipped invalidating the related cache entries of this query[{commandText}] based on the provided predicate.";
+
+                _dependenciesProcessorLogger.LogDebug(message);
+                _logger.NotifyCacheableEvent(CacheableLogEventId.InvalidationSkipped, message, commandText, cacheKey);
             }
 
             return false;
@@ -142,30 +148,43 @@ public class EFCacheDependenciesProcessor : IEFCacheDependenciesProcessor
 
         if (_logger.IsLoggerEnabled)
         {
-            _dependenciesProcessorLogger.LogDebug(CacheableEventId.QueryResultInvalidated,
-                                                  "Invalidated [{Items}] dependencies.",
-                                                  string.Join(", ", cacheKey.CacheDependencies));
+            var message = $"Invalidated [{string.Join(separator: ", ", cacheKey.CacheDependencies)}] dependencies.";
+            _dependenciesProcessorLogger.LogDebug(CacheableEventId.QueryResultInvalidated, message);
+            _logger.NotifyCacheableEvent(CacheableLogEventId.QueryResultInvalidated, message, commandText, cacheKey);
         }
+
+        _logger.NotifyCacheInvalidation(clearAllCachedEntries: false, cacheKey.CacheDependencies);
 
         return true;
     }
 
-    private void logProcess(SortedSet<string> tableNames, SortedSet<string> textsInsideSquareBrackets,
-                            SortedSet<string>? cacheDependencies)
+    private void LogProcess(SortedSet<string> tableNames,
+        SortedSet<string> textsInsideSquareBrackets,
+        SortedSet<string>? cacheDependencies,
+        string commandText)
     {
         if (_logger.IsLoggerEnabled)
         {
-            _dependenciesProcessorLogger
-                .LogDebug("ContextTableNames: {Names}, PossibleQueryTableNames: {Texts} -> CacheDependencies: {Dependencies}.",
-                          string.Join(", ", tableNames),
-                          string.Join(", ", cacheDependencies ?? new SortedSet<string>(StringComparer.Ordinal)),
-                          string.Join(", ", textsInsideSquareBrackets));
+            var names = string.Join(separator: ", ", tableNames);
+
+            var texts = string.Join(separator: ", ",
+                cacheDependencies ?? new SortedSet<string>(StringComparer.Ordinal));
+
+            var dependencies = string.Join(separator: ", ", textsInsideSquareBrackets);
+
+            var message =
+                $"ContextTableNames: {names}, PossibleQueryTableNames: {texts} -> CacheDependencies: {dependencies}.";
+
+            _dependenciesProcessorLogger.LogDebug(message);
+
+            _logger.NotifyCacheableEvent(CacheableLogEventId.CacheDependenciesCalculated, message, commandText,
+                efCacheKey: null);
         }
     }
 
-    private bool shouldSkipCacheInvalidationCommands(string commandText) =>
-        _cacheSettings.SkipCacheInvalidationCommands != null &&
-        _cacheSettings.SkipCacheInvalidationCommands(commandText);
+    private bool ShouldSkipCacheInvalidationCommands(string commandText)
+        => _cacheSettings.SkipCacheInvalidationCommands != null &&
+           _cacheSettings.SkipCacheInvalidationCommands(commandText);
 
     private SortedSet<string> PrefixCacheDependencies(SortedSet<string>? cacheDependencies, DbContext context)
     {
@@ -176,6 +195,6 @@ public class EFCacheDependenciesProcessor : IEFCacheDependenciesProcessor
 
         var cacheKeyPrefix = _cacheKeyPrefixProvider.GetCacheKeyPrefix(context);
         return new SortedSet<string>(cacheDependencies.Select(x => $"{cacheKeyPrefix}{x}"),
-                                     StringComparer.OrdinalIgnoreCase);
+            StringComparer.OrdinalIgnoreCase);
     }
 }

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace EFCoreSecondLevelCacheInterceptor;
 
 /// <summary>
@@ -9,4 +11,14 @@ public interface IEFDebugLogger
     ///     Determines whether the debug logger is enabled.
     /// </summary>
     bool IsLoggerEnabled { get; }
+
+    /// <summary>
+    ///     If you set DisableLogging to false, this delegate will give you the internal caching events of the library.
+    /// </summary>
+    void NotifyCacheableEvent(CacheableLogEventId eventId, string message, string commandText, EFCacheKey? efCacheKey);
+
+    /// <summary>
+    ///     Represents some information about the current cache invalidation event
+    /// </summary>
+    void NotifyCacheInvalidation(bool clearAllCachedEntries, ISet<string> cacheDependencies);
 }

@@ -1,5 +1,7 @@
 using System;
-using Microsoft.EntityFrameworkCore;
+#if NET9_0 || NET5_0 || NET6_0 || NET7_0 || NET8_0
+using System.Text.Json;
+#endif
 
 namespace EFCoreSecondLevelCacheInterceptor;
 
@@ -8,7 +10,24 @@ namespace EFCoreSecondLevelCacheInterceptor;
 /// </summary>
 public class EFCoreSecondLevelCacheOptions
 {
-    internal EFCoreSecondLevelCacheSettings Settings { get; } = new();
+    /// <summary>
+    ///     Global Cache Settings
+    /// </summary>
+    public EFCoreSecondLevelCacheSettings Settings { get; } = new();
+
+#if NET9_0 || NET5_0 || NET6_0 || NET7_0 || NET8_0
+    /// <summary>
+    ///     Provides options to control the serialization behavior.
+    ///     EFCacheKeyProvider uses these options to serialize the parameter values.
+    ///     Its default value is null.
+    /// </summary>
+    public EFCoreSecondLevelCacheOptions UseJsonSerializerOptions(JsonSerializerOptions? options)
+    {
+        Settings.JsonSerializerOptions = options;
+
+        return this;
+    }
+#endif
 
     /// <summary>
     ///     Puts the whole system in cache. In this case calling the `Cacheable()` methods won't be necessary.
@@ -17,14 +36,15 @@ public class EFCoreSecondLevelCacheOptions
     /// </summary>
     /// <param name="expirationMode">Defines the expiration mode of the cache items globally.</param>
     /// <param name="timeout">The expiration timeout.</param>
-    public EFCoreSecondLevelCacheOptions CacheAllQueries(CacheExpirationMode expirationMode, TimeSpan timeout)
+    public EFCoreSecondLevelCacheOptions CacheAllQueries(CacheExpirationMode expirationMode, TimeSpan? timeout = null)
     {
         Settings.CacheAllQueriesOptions = new CacheAllQueriesOptions
-                                          {
-                                              ExpirationMode = expirationMode,
-                                              Timeout = timeout,
-                                              IsActive = true,
-                                          };
+        {
+            ExpirationMode = expirationMode,
+            Timeout = timeout,
+            IsActive = true
+        };
+
         return this;
     }
 
@@ -40,22 +60,22 @@ public class EFCoreSecondLevelCacheOptions
     /// <param name="realTableNames">
     ///     The real table names.
     ///     Queries containing these names will be cached.
-    ///     Table names are not case sensitive.
+    ///     Table names are not case-sensitive.
     /// </param>
-    public EFCoreSecondLevelCacheOptions CacheQueriesContainingTableNames(
-        CacheExpirationMode expirationMode,
-        TimeSpan timeout,
+    public EFCoreSecondLevelCacheOptions CacheQueriesContainingTableNames(CacheExpirationMode expirationMode,
+        TimeSpan? timeout = null,
         TableNameComparison tableNameComparison = TableNameComparison.Contains,
         params string[] realTableNames)
     {
-        Settings.CacheSpecificQueriesOptions = new CacheSpecificQueriesOptions(null)
-                                               {
-                                                   ExpirationMode = expirationMode,
-                                                   Timeout = timeout,
-                                                   IsActive = true,
-                                                   TableNames = realTableNames,
-                                                   TableNameComparison = tableNameComparison,
-                                               };
+        Settings.CacheSpecificQueriesOptions = new CacheSpecificQueriesOptions(entityTypes: null)
+        {
+            ExpirationMode = expirationMode,
+            Timeout = timeout,
+            IsActive = true,
+            TableNames = realTableNames,
+            TableNameComparison = tableNameComparison
+        };
+
         return this;
     }
 
@@ -69,19 +89,19 @@ public class EFCoreSecondLevelCacheOptions
     /// <param name="timeout">The expiration timeout.</param>
     /// <param name="tableTypeComparison">How should we determine which tables should be cached?</param>
     /// <param name="entityTypes">The real entity types. Queries containing these types will be cached.</param>
-    public EFCoreSecondLevelCacheOptions CacheQueriesContainingTypes(
-        CacheExpirationMode expirationMode,
-        TimeSpan timeout,
+    public EFCoreSecondLevelCacheOptions CacheQueriesContainingTypes(CacheExpirationMode expirationMode,
+        TimeSpan? timeout = null,
         TableTypeComparison tableTypeComparison = TableTypeComparison.Contains,
         params Type[] entityTypes)
     {
         Settings.CacheSpecificQueriesOptions = new CacheSpecificQueriesOptions(entityTypes)
-                                               {
-                                                   ExpirationMode = expirationMode,
-                                                   Timeout = timeout,
-                                                   IsActive = true,
-                                                   TableTypeComparison = tableTypeComparison,
-                                               };
+        {
+            ExpirationMode = expirationMode,
+            Timeout = timeout,
+            IsActive = true,
+            TableTypeComparison = tableTypeComparison
+        };
+
         return this;
     }
 
@@ -91,20 +111,23 @@ public class EFCoreSecondLevelCacheOptions
     ///     `xxHash` is an extremely fast `non-cryptographic` Hash algorithm, working at speeds close to RAM limits.
     /// </summary>
     /// <typeparam name="T">Implements IEFHashProvider</typeparam>
-    public EFCoreSecondLevelCacheOptions UseCustomHashProvider<T>() where T : IEFHashProvider
+    public EFCoreSecondLevelCacheOptions UseCustomHashProvider<T>()
+        where T : IEFHashProvider
     {
         Settings.HashProvider = typeof(T);
+
         return this;
     }
-
 
     /// <summary>
     ///     You can introduce a custom IEFCacheServiceProvider to be used as the CacheProvider.
     /// </summary>
     /// <typeparam name="T">Implements IEFCacheServiceProvider</typeparam>
-    public EFCoreSecondLevelCacheOptions UseCustomCacheProvider<T>() where T : IEFCacheServiceProvider
+    public EFCoreSecondLevelCacheOptions UseCustomCacheProvider<T>()
+        where T : IEFCacheServiceProvider
     {
         Settings.CacheProvider = typeof(T);
+
         return this;
     }
 
@@ -116,159 +139,18 @@ public class EFCoreSecondLevelCacheOptions
     /// <param name="timeout">The expiration timeout.</param>
     /// <typeparam name="T">Implements IEFCacheServiceProvider</typeparam>
     public EFCoreSecondLevelCacheOptions UseCustomCacheProvider<T>(CacheExpirationMode expirationMode,
-                                                                   TimeSpan timeout) where T : IEFCacheServiceProvider
+        TimeSpan? timeout = null)
+        where T : IEFCacheServiceProvider
     {
         Settings.CacheProvider = typeof(T);
+
         Settings.CachableQueriesOptions = new CachableQueriesOptions
-                                          {
-                                              ExpirationMode = expirationMode,
-                                              Timeout = timeout,
-                                              IsActive = true,
-                                          };
-        return this;
-    }
+        {
+            ExpirationMode = expirationMode,
+            Timeout = timeout,
+            IsActive = true
+        };
 
-    /// <summary>
-    ///     Introduces the built-in `EFMemoryCacheServiceProvider` to be used as the CacheProvider.
-    /// </summary>
-    public EFCoreSecondLevelCacheOptions UseMemoryCacheProvider()
-    {
-        Settings.CacheProvider = typeof(EFMemoryCacheServiceProvider);
-        return this;
-    }
-
-    /// <summary>
-    ///     Introduces the built-in `EFMemoryCacheServiceProvider` to be used as the CacheProvider.
-    ///     If you specify the `Cacheable()` method options, its setting will override this global setting.
-    /// </summary>
-    /// <param name="expirationMode">Defines the expiration mode of the cache items globally.</param>
-    /// <param name="timeout">The expiration timeout.</param>
-    public EFCoreSecondLevelCacheOptions UseMemoryCacheProvider(CacheExpirationMode expirationMode,
-                                                                TimeSpan timeout)
-    {
-        Settings.CacheProvider = typeof(EFMemoryCacheServiceProvider);
-        Settings.CachableQueriesOptions = new CachableQueriesOptions
-                                          {
-                                              ExpirationMode = expirationMode,
-                                              Timeout = timeout,
-                                              IsActive = true,
-                                          };
-        return this;
-    }
-
-    /// <summary>
-    ///     Introduces the built-in `CacheManagerCoreProvider` to be used as the CacheProvider.
-    /// </summary>
-    public EFCoreSecondLevelCacheOptions UseCacheManagerCoreProvider()
-    {
-        Settings.CacheProvider = typeof(EFCacheManagerCoreProvider);
-        return this;
-    }
-
-    /// <summary>
-    ///     Introduces the built-in `CacheManagerCoreProvider` to be used as the CacheProvider.
-    ///     If you specify the `Cacheable()` method options, its setting will override this global setting.
-    /// </summary>
-    /// <param name="expirationMode">Defines the expiration mode of the cache items globally.</param>
-    /// <param name="timeout">The expiration timeout.</param>
-    public EFCoreSecondLevelCacheOptions UseCacheManagerCoreProvider(CacheExpirationMode expirationMode,
-                                                                     TimeSpan timeout)
-    {
-        Settings.CacheProvider = typeof(EFCacheManagerCoreProvider);
-        Settings.CachableQueriesOptions = new CachableQueriesOptions
-                                          {
-                                              ExpirationMode = expirationMode,
-                                              Timeout = timeout,
-                                              IsActive = true,
-                                          };
-        return this;
-    }
-
-    /// <summary>
-    ///     Introduces the built-in `EasyCachingCoreProvider` to be used as the CacheProvider.
-    /// </summary>
-    /// <param name="providerName">Selected caching provider name.</param>
-    /// <param name="isHybridCache">Is an instance of EasyCaching.HybridCache</param>
-    public EFCoreSecondLevelCacheOptions UseEasyCachingCoreProvider(string providerName, bool isHybridCache = false)
-    {
-        Settings.CacheProvider = typeof(EFEasyCachingCoreProvider);
-        Settings.ProviderName = providerName;
-        Settings.IsHybridCache = isHybridCache;
-        return this;
-    }
-
-    /// <summary>
-    ///     Introduces the built-in `EasyCachingCoreProvider` to be used as the CacheProvider.
-    /// </summary>
-    /// <param name="providerName">
-    ///     Selected caching provider name.
-    ///     This option will let you to choose a different redis database for your current tenant.
-    ///     <![CDATA[ Such as: (serviceProvider, cacheKey) => "redis-db-" + serviceProvider.GetRequiredService<IHttpContextAccesor>().HttpContext.Request.Headers["tenant-id"]; ]]>
-    /// </param>
-    /// <param name="isHybridCache">Is an instance of EasyCaching.HybridCache</param>
-    public EFCoreSecondLevelCacheOptions UseEasyCachingCoreProvider(
-        Func<IServiceProvider, EFCacheKey?, string> providerName,
-        bool isHybridCache = false)
-    {
-        Settings.CacheProvider = typeof(EFEasyCachingCoreProvider);
-        Settings.CacheProviderName = providerName;
-        Settings.IsHybridCache = isHybridCache;
-        return this;
-    }
-
-    /// <summary>
-    ///     Introduces the built-in `EasyCachingCoreProvider` to be used as the CacheProvider.
-    ///     If you specify the `Cacheable()` method options, its setting will override this global setting.
-    /// </summary>
-    /// <param name="providerName">Selected caching provider name.</param>
-    /// <param name="expirationMode">Defines the expiration mode of the cache items globally.</param>
-    /// <param name="timeout">The expiration timeout.</param>
-    /// <param name="isHybridCache">Is an instance of EasyCaching.HybridCache</param>
-    public EFCoreSecondLevelCacheOptions UseEasyCachingCoreProvider(
-        string providerName,
-        CacheExpirationMode expirationMode,
-        TimeSpan timeout,
-        bool isHybridCache = false)
-    {
-        Settings.CacheProvider = typeof(EFEasyCachingCoreProvider);
-        Settings.ProviderName = providerName;
-        Settings.IsHybridCache = isHybridCache;
-        Settings.CachableQueriesOptions = new CachableQueriesOptions
-                                          {
-                                              ExpirationMode = expirationMode,
-                                              Timeout = timeout,
-                                              IsActive = true,
-                                          };
-        return this;
-    }
-
-    /// <summary>
-    ///     Introduces the built-in `EasyCachingCoreProvider` to be used as the CacheProvider.
-    ///     If you specify the `Cacheable()` method options, its setting will override this global setting.
-    /// </summary>
-    /// <param name="providerName">
-    ///     Selected caching provider name.
-    ///     This option will let you to choose a different redis database for your current tenant.
-    ///     <![CDATA[ Such as: (serviceProvider, cacheKey) => "redis-db-" + serviceProvider.GetRequiredService<IHttpContextAccesor>().HttpContext.Request.Headers["tenant-id"]; ]]>
-    /// </param>
-    /// <param name="expirationMode">Defines the expiration mode of the cache items globally.</param>
-    /// <param name="timeout">The expiration timeout.</param>
-    /// <param name="isHybridCache">Is an instance of EasyCaching.HybridCache</param>
-    public EFCoreSecondLevelCacheOptions UseEasyCachingCoreProvider(
-        Func<IServiceProvider, EFCacheKey?, string> providerName,
-        CacheExpirationMode expirationMode,
-        TimeSpan timeout,
-        bool isHybridCache = false)
-    {
-        Settings.CacheProvider = typeof(EFEasyCachingCoreProvider);
-        Settings.CacheProviderName = providerName;
-        Settings.IsHybridCache = isHybridCache;
-        Settings.CachableQueriesOptions = new CachableQueriesOptions
-                                          {
-                                              ExpirationMode = expirationMode,
-                                              Timeout = timeout,
-                                              IsActive = true,
-                                          };
         return this;
     }
 
@@ -277,19 +159,20 @@ public class EFCoreSecondLevelCacheOptions
     /// </summary>
     /// <param name="prefix">
     ///     Selected cache key prefix.
-    ///     This option will let you to choose a different cache key prefix for your current tenant.
+    ///     This option will let you choose a different cache key prefix for your current tenant.
     ///     <![CDATA[ Such as: serviceProvider => "EF_" + serviceProvider.GetRequiredService<IHttpContextAccesor>().HttpContext.Request.Headers["tenant-id"] ]]>
     /// </param>
     /// <returns>EFCoreSecondLevelCacheOptions.</returns>
     public EFCoreSecondLevelCacheOptions UseCacheKeyPrefix(Func<IServiceProvider, DbContext, string>? prefix)
     {
         Settings.CacheKeyPrefixSelector = prefix;
+
         return this;
     }
 
     /// <summary>
     ///     Uses the cache key prefix.
-    ///     Sets the prefix to all of the cachedKey's.
+    ///     Sets the prefix to all the cachedKey's.
     ///     Its default value is `EF_`.
     /// </summary>
     /// <param name="prefix">The prefix.</param>
@@ -297,16 +180,36 @@ public class EFCoreSecondLevelCacheOptions
     public EFCoreSecondLevelCacheOptions UseCacheKeyPrefix(string prefix)
     {
         Settings.CacheKeyPrefix = prefix;
+
         return this;
     }
 
     /// <summary>
-    ///     Should the debug level logging be disabled?
-    ///     Set it to true for maximum performance.
+    ///     Should the debug level logging be enabled?
+    ///     Set it to false for maximum performance.
     /// </summary>
-    public EFCoreSecondLevelCacheOptions DisableLogging(bool value = false)
+    /// <param name="enable">Set it to true, to enable logging</param>
+    /// <param name="cacheableEvent">
+    ///     If you set EnableLogging to true, this delegate will give you the internal caching
+    ///     events of the library.
+    /// </param>
+    /// <returns></returns>
+    public EFCoreSecondLevelCacheOptions ConfigureLogging(bool enable = false,
+        Action<EFCacheableLogEvent>? cacheableEvent = null)
     {
-        Settings.DisableLogging = value;
+        Settings.EnableLogging = enable;
+        Settings.CacheableEvent = cacheableEvent;
+
+        return this;
+    }
+
+    /// <summary>
+    ///     Determines which entities are involved in the current cache-invalidation event.
+    /// </summary>
+    public EFCoreSecondLevelCacheOptions NotifyCacheInvalidation(Action<EFCacheInvalidationInfo>? cacheableEvent = null)
+    {
+        Settings.CacheInvalidationEvent = cacheableEvent;
+
         return this;
     }
 
@@ -317,6 +220,18 @@ public class EFCoreSecondLevelCacheOptions
     {
         Settings.UseDbCallsIfCachingProviderIsDown = true;
         Settings.NextCacheServerAvailabilityCheck = nextAvailabilityCheck;
+
+        return this;
+    }
+
+    /// <summary>
+    ///     Set it to `false` to disable this caching interceptor entirely.
+    ///     Its default value is `true`.
+    /// </summary>
+    public EFCoreSecondLevelCacheOptions EnableCachingInterceptor(bool enable = true)
+    {
+        Settings.IsCachingInterceptorEnabled = enable;
+
         return this;
     }
 
@@ -327,6 +242,7 @@ public class EFCoreSecondLevelCacheOptions
     public EFCoreSecondLevelCacheOptions AllowCachingWithExplicitTransactions(bool value = false)
     {
         Settings.AllowCachingWithExplicitTransactions = value;
+
         return this;
     }
 
@@ -337,6 +253,7 @@ public class EFCoreSecondLevelCacheOptions
     public EFCoreSecondLevelCacheOptions SkipCachingCommands(Predicate<string> predicate)
     {
         Settings.SkipCachingCommands = predicate ?? throw new ArgumentNullException(nameof(predicate));
+
         return this;
     }
 
@@ -347,6 +264,7 @@ public class EFCoreSecondLevelCacheOptions
     public EFCoreSecondLevelCacheOptions SkipCachingResults(Predicate<(string CommandText, object Value)> predicate)
     {
         Settings.SkipCachingResults = predicate ?? throw new ArgumentNullException(nameof(predicate));
+
         return this;
     }
 
@@ -357,6 +275,18 @@ public class EFCoreSecondLevelCacheOptions
     public EFCoreSecondLevelCacheOptions SkipCacheInvalidationCommands(Predicate<string> predicate)
     {
         Settings.SkipCacheInvalidationCommands = predicate ?? throw new ArgumentNullException(nameof(predicate));
+
+        return this;
+    }
+
+    /// <summary>
+    ///     Here you can decide based on the given context, should we cache its result or not?
+    /// </summary>
+    /// <param name="dbContextTypes">The real DbContext types. Queries containing these types will not be cached.</param>
+    public EFCoreSecondLevelCacheOptions SkipCachingDbContexts(params Type[]? dbContextTypes)
+    {
+        Settings.SkipCachingDbContexts = dbContextTypes;
+
         return this;
     }
 
@@ -370,20 +300,20 @@ public class EFCoreSecondLevelCacheOptions
     /// <param name="realTableNames">
     ///     The real table names.
     ///     Queries containing these names will not be cached.
-    ///     Table names are not case sensitive.
+    ///     Table names are not case-sensitive.
     /// </param>
-    public EFCoreSecondLevelCacheOptions CacheAllQueriesExceptContainingTableNames(
-        CacheExpirationMode expirationMode,
-        TimeSpan timeout,
+    public EFCoreSecondLevelCacheOptions CacheAllQueriesExceptContainingTableNames(CacheExpirationMode expirationMode,
+        TimeSpan? timeout = null,
         params string[] realTableNames)
     {
-        Settings.SkipCacheSpecificQueriesOptions = new SkipCacheSpecificQueriesOptions(null)
-                                                   {
-                                                       ExpirationMode = expirationMode,
-                                                       Timeout = timeout,
-                                                       IsActive = true,
-                                                       TableNames = realTableNames,
-                                                   };
+        Settings.SkipCacheSpecificQueriesOptions = new SkipCacheSpecificQueriesOptions(entityTypes: null)
+        {
+            ExpirationMode = expirationMode,
+            Timeout = timeout,
+            IsActive = true,
+            TableNames = realTableNames
+        };
+
         return this;
     }
 
@@ -395,17 +325,28 @@ public class EFCoreSecondLevelCacheOptions
     /// <param name="expirationMode">Defines the expiration mode of the cache items globally.</param>
     /// <param name="timeout">The expiration timeout.</param>
     /// <param name="entityTypes">The real entity types. Queries containing these types will not be cached.</param>
-    public EFCoreSecondLevelCacheOptions CacheAllQueriesExceptContainingTypes(
-        CacheExpirationMode expirationMode,
-        TimeSpan timeout,
+    public EFCoreSecondLevelCacheOptions CacheAllQueriesExceptContainingTypes(CacheExpirationMode expirationMode,
+        TimeSpan? timeout = null,
         params Type[] entityTypes)
     {
         Settings.SkipCacheSpecificQueriesOptions = new SkipCacheSpecificQueriesOptions(entityTypes)
-                                                   {
-                                                       ExpirationMode = expirationMode,
-                                                       Timeout = timeout,
-                                                       IsActive = true,
-                                                   };
+        {
+            ExpirationMode = expirationMode,
+            Timeout = timeout,
+            IsActive = true
+        };
+
+        return this;
+    }
+
+    /// <summary>
+    ///     Here you can override the default/calculated cache-policy of the current query.
+    ///     Return null, if you want to use the default/calculated settings.
+    /// </summary>
+    public EFCoreSecondLevelCacheOptions OverrideCachePolicy(Func<EFCachePolicyContext, EFCachePolicy?> cachePolicy)
+    {
+        Settings.OverrideCachePolicy = cachePolicy ?? throw new ArgumentNullException(nameof(cachePolicy));
+
         return this;
     }
 }
